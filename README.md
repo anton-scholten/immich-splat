@@ -77,6 +77,22 @@ Open the gallery at `http://<host>:8080`:
 in `.env` and restart (there is no login, so keep it on your home network), or put it
 behind your reverse proxy with HTTPS (needed for VR mode). Change `APP_PORT` if 8080 is taken.
 
+## VR headset
+
+The viewer's goggles button opens the splat in a PC VR headset through WebXR. The browser
+only offers it on `https://` or `localhost` pages; from another PC, an SSH tunnel
+(`ssh -L 8080:127.0.0.1:8080 user@server`, then open `http://localhost:8080`) is enough.
+
+- **Windows:** Chrome or Edge with your headset's OpenXR runtime (SteamVR, Oculus, or
+  Windows Mixed Reality; on Windows 11 24H2+ use the
+  [Oasis](https://store.steampowered.com/app/3824490/) SteamVR driver for WMR headsets).
+- **Linux** (tested: HP Reverb G2 with Oasis, NVIDIA, KDE Wayland): SteamVR as the OpenXR
+  runtime and Chrome 160+ (`google-chrome-unstable` until it reaches stable) started with
+  `--enable-features=OpenXR`. On NVIDIA, Chrome's XR sandbox still aborts the session, so it
+  also needs `--no-sandbox`; use a separate profile (`--user-data-dir=...`) and open only the
+  gallery in it. Firefox has no working WebXR. Debian's Monado 25.0 shows the splat
+  but gives the G2 head rotation only and no controllers.
+
 ## Update
 
 ```bash
