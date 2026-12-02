@@ -16,6 +16,7 @@ import shutil
 import tempfile
 import time
 import uuid
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -24,11 +25,12 @@ from urllib.parse import quote
 import httpx
 import psutil
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from PIL import Image, ImageOps
 from pillow_heif import register_heif_opener
+from starlette.background import BackgroundTask
 
 register_heif_opener()
 
@@ -391,6 +393,72 @@ async def api_job(job_id: str):
     if job is None:
         raise HTTPException(status_code=404, detail="job not found")
     return with_viewer_url(job)
+
+
+DOWNLOAD_FILES = {"spz": "scene.spz", "ply": "scene.ply"}
+MAX_DOWNLOAD_IDS = 500
+
+
+def download_name(job: dict[str, Any], ext: str) -> str:
+    """Photo's own name with the splat extension, safe for Content-Disposition and zips."""
+    stem = Path(job.get("original_filename") or "").stem
+    stem = "".join(c if c.isalnum() or c in " ._-()" else "_" for c in stem).strip(" .")
+    return f"{stem or job['id']}.{ext}"
+
+
+def _write_zip(path: Path, files: list[tuple[Path, str]]) -> None:
+    # .spz is already compressed; storing is as small and much faster.
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as zf:
+        for src, arcname in files:
+            zf.write(src, arcname)
+
+
+@app.get("/api/download")
+async def api_download(ids: str, fmt: str = "spz"):
+    """One splat as itself, several as a zip. ids = comma-separated job ids."""
+    if fmt not in DOWNLOAD_FILES:
+        raise HTTPException(status_code=400, detail="fmt must be spz or ply")
+    job_ids = list(dict.fromkeys(parse_job_id(i.strip()) for i in ids.split(",") if i.strip()))
+    if not job_ids:
+        raise HTTPException(status_code=400, detail="no ids")
+    if len(job_ids) > MAX_DOWNLOAD_IDS:
+        raise HTTPException(status_code=400, detail=f"at most {MAX_DOWNLOAD_IDS} at once")
+
+    files: list[tuple[Path, str]] = []
+    used: set[str] = set()
+    for jid in job_ids:
+        job = read_job(jid)
+        src = SPLATS_DIR / jid / DOWNLOAD_FILES[fmt]
+        if not job or job.get("status") != "done" or not src.is_file():
+            continue
+        name = download_name(job, fmt)
+        base, n = name, 2
+        while name.lower() in used:  # two photos with the same name
+            name = f"{Path(base).stem} ({n}).{fmt}"
+            n += 1
+        used.add(name.lower())
+        files.append((src, name))
+    if not files:
+        raise HTTPException(status_code=404, detail="no finished splats to download")
+
+    if len(files) == 1:
+        src, name = files[0]
+        return FileResponse(src, filename=name, media_type="application/octet-stream")
+
+    fd, tmp = tempfile.mkstemp(suffix=".zip")
+    os.close(fd)
+    zip_path = Path(tmp)
+    try:
+        await asyncio.to_thread(_write_zip, zip_path, files)
+    except Exception:
+        zip_path.unlink(missing_ok=True)
+        raise
+    return FileResponse(
+        zip_path,
+        filename=f"splats-{len(files)}.zip",
+        media_type="application/zip",
+        background=BackgroundTask(zip_path.unlink, missing_ok=True),
+    )
 
 
 @app.delete("/api/jobs/{job_id}")

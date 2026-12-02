@@ -261,6 +261,7 @@
     <button class="x" id="selClear" type="button" aria-label="Clear selection"></button>
     <span class="n" id="selCount" aria-live="polite"></span>
     <button class="ctl" id="selAll" type="button">Select all</button>
+    <button class="ctl" id="selDownload" type="button">Download</button>
     <button class="ctl" id="selRetry" type="button">Retry</button>
     <button class="ctl danger" id="selDelete" type="button">Delete</button>
   </div>
@@ -507,6 +508,9 @@ function syncSelection() {
   document.body.classList.toggle("selecting", n > 0);
   $("selCount").textContent = n + " selected";
   $("selAll").hidden = n >= order.length;
+  var done = sj.filter(function (j) { return j.status === "done"; }).length;
+  $("selDownload").hidden = done === 0;
+  $("selDownload").textContent = "Download " + done;
   var failed = sj.filter(function (j) { return j.status === "error"; }).length;
   $("selRetry").hidden = failed === 0;
   $("selRetry").textContent = "Retry " + failed;
@@ -517,6 +521,12 @@ function syncSelection() {
 $("selClear").appendChild(icon("close"));
 $("selClear").addEventListener("click", clearSelection);
 $("selAll").addEventListener("click", function () { order.forEach(function (id) { selected.add(id); }); syncSelection(); });
+$("selDownload").addEventListener("click", function () {
+  var ids = selectedJobs().filter(function (j) { return j.status === "done"; }).map(function (j) { return j.id; });
+  if (!ids.length) return;
+  download(ids, "spz");
+  toast(ids.length === 1 ? "Downloading 1 splat" : "Zipping " + ids.length + " splats");
+});
 $("selRetry").addEventListener("click", async function () {
   var list = selectedJobs().filter(function (j) { return j.status === "error"; }), bad = 0;
   for (var i = 0; i < list.length; i++) {
@@ -784,6 +794,13 @@ function onOpen(j) {
   else toast("Still processing");
 }
 
+/* The server names the file (photo name + .spz, or a .zip for several). */
+function download(ids, fmt) {
+  var a = document.createElement("a");
+  a.href = "/api/download?fmt=" + fmt + "&ids=" + ids.map(encodeURIComponent).join(",");
+  a.download = "";
+  document.body.appendChild(a); a.click(); a.remove();
+}
 async function api(method, url) {
   var r = await fetch(url, {method: method});
   if (!r.ok) {
@@ -802,6 +819,8 @@ function onMenu(j) {
     try { await api("POST", "/api/jobs/" + encodeURIComponent(j.id) + "/retry"); closeSheet(); toast("Retrying"); poll(); }
     catch (e) { toast("Retry failed: " + e.message); }
   }});
+  if (j.status === "done") btns.push({label: "Download", run: function () { download([j.id], "spz"); closeSheet(); }});
+  if (j.status === "done" && j.ply_url) btns.push({label: "Download PLY", run: function () { download([j.id], "ply"); closeSheet(); }});
   if (j.immich_url) btns.push({label: "Open in Immich", run: function () { window.open(j.immich_url, "_blank", "noopener"); }});
   if (j.status !== "processing") btns.push({label: "Delete", cls: "danger", run: async function (btn) {
     if (!btn.dataset.sure) { btn.dataset.sure = "1"; btn.textContent = "Tap again to delete"; return; }
