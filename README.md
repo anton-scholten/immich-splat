@@ -16,82 +16,67 @@ Tag a photo "splat" in Immich → Immich's workflow webhook sends it to this Doc
 
 - Docker with Compose v2, on the same machine/Docker network as Immich
 - Immich **v3.0.0+** with Workflows
-- NVIDIA GPU with **6 GB VRAM recommended (4 GB minimum)**, driver 525+, and the
+- NVIDIA GPU, **6 GB VRAM recommended (4 GB minimum)**, driver 525+, and the
   [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
-- About 15 GB disk for the images and model
+- About 15 GB disk
 
-| GPU VRAM | Mode (chosen automatically) | Time per photo* |
+| GPU VRAM | Mode (automatic) | Time per photo* |
 |---|---|---|
-| 10 GB+ | fp32 on the GPU | ~7 s |
-| 6–8 GB | fp32, the two big encoders kept in RAM and copied in when used | ~10 s |
-| 4 GB | fp16, only if nothing else uses the GPU (needs ~3.7 GiB free) | ~12 s |
-| less | CPU, ~8 GB RAM | 1 min (6-core) to 20 min (old CPU) |
+| 10 GB+ | fp32 | ~7 s |
+| 6–8 GB | fp32, big encoders kept in RAM | ~10 s |
+| 4 GB | fp16, GPU otherwise idle | ~12 s |
+| less | CPU, ~8 GB RAM | 1–20 min |
 
-\*Measured on a TITAN Xp (Pascal). A GTX 1660 (6 GB, fp32-offload) took 24 s.
-The first photo after a start takes longer while the model loads.
+\*TITAN Xp. A GTX 1660 (6 GB) takes 24 s. The first photo after a start also loads the model.
 
 ## Setup
 
-1. **API key.** Immich → Account Settings → API Keys → New. Permission: `asset.download`
-   (add `asset.view` for RAW files).
-2. **Configure.**
+1. **API key:** Immich → Account Settings → API Keys → New, permission `asset.download`
+   (plus `asset.view` for RAW files).
+2. **Configure:**
    ```bash
    cp .env.example .env
    ```
-   Fill in `IMMICH_API_KEY` and `WEBHOOK_SECRET` (`openssl rand -hex 32`). Check
-   `IMMICH_URL` and `IMMICH_NETWORK` match your Immich setup. Other options are
-   explained in `.env.example`.
-3. **Start.**
+   Set `IMMICH_API_KEY` and `WEBHOOK_SECRET` (`openssl rand -hex 32`); check `IMMICH_URL`
+   and `IMMICH_NETWORK`. Other options are explained in `.env.example`.
+3. **Start** (the first job downloads the ~1.2 GB model):
    ```bash
    docker compose up -d --build
    ```
-   The first job downloads the model (~1.2 GB) once.
-4. **Enable tags in Immich.** Account Settings → Features → Tags → Enable (and Sidebar).
-   Then create a tag named `splat` (Tags page → Create tag).
-5. **Create the workflow.** Immich → Workflows → new:
-   - Trigger: *Asset tagged*
-   - Filter: *Filter by tags* = `splat`
-   - Action: *Trigger Webhook*, URL `http://immich-splat-app:8080/webhook/immich`,
-     method `POST`, header `X-Webhook-Secret` = your `WEBHOOK_SECRET`
-
-   The URL always uses port 8080 (container to container). Immich has no
-   "added to album" trigger, so albums can't be used; the tag filter stops other
-   tags from sending photos.
+4. **Tag:** Immich → Account Settings → Features → Tags → Enable, then create a tag `splat`.
+5. **Workflow:** Immich → Workflows → new. Trigger *Asset tagged*, filter *Filter by tags* =
+   `splat`, action *Trigger Webhook* to `http://immich-splat-app:8080/webhook/immich`
+   (`POST`, header `X-Webhook-Secret` = your `WEBHOOK_SECRET`). Port 8080 is container to
+   container, whatever `APP_PORT` is.
 
 ## Use
 
-Tag any photo `splat` (on Immich web: select → **Tag**; phone app: select → **Add tags**).
-Open the gallery at `http://<host>:8080`:
+Tag photos `splat` (web: select → **Tag**; app: select → **Add tags**) and open
+`http://<host>:8080`.
 
-- Photos being processed are dimmed with a progress ring; tap a finished one to
-  open it in 3D (it starts on the photo's own view; drag to look around). Its `⋯` menu
-  also downloads the `.spz` (and the `.ply` with `KEEP_PLY=true`).
-- Photos are grouped by day (Today, Yesterday, weekday, date) like Immich's timeline;
-  other sorts group by name initial, size or processing time.
-- Select like in Immich: hover a photo and click its circle (long-press on phones), click a
-  day's circle for the whole day, shift-click for a range, Esc to clear. Then download (as one
-  zip), retry or delete them together.
-- Sort, filter, choose whether splats open in the same or a new tab, and see disk/CPU/GPU use.
+- Tap a finished photo to view it in 3D. Its `⋯` menu downloads the `.spz` (`.ply` too with
+  `KEEP_PLY=true`), retries or deletes.
+- Photos are grouped by day like Immich's timeline. Select like Immich too (hover circle,
+  long-press, day circle, shift-click, Esc), then download as one zip, retry or delete.
+- Sort, filter, choose same or new tab, and see disk/CPU/GPU use.
 
-**From other devices:** the gallery listens on `127.0.0.1` only. Set `APP_BIND=0.0.0.0`
-in `.env` and restart (there is no login, so keep it on your home network), or put it
-behind your reverse proxy with HTTPS (needed for VR mode). Change `APP_PORT` if 8080 is taken.
+**Other devices:** the gallery listens on `127.0.0.1`. Set `APP_BIND=0.0.0.0` in `.env` (no
+login, so home network only) or use a reverse proxy with HTTPS. Change `APP_PORT` if 8080 is taken.
 
 ## VR headset
 
-The viewer's goggles button opens the splat in a PC VR headset through WebXR. The browser
-only offers it on `https://` or `localhost` pages; from another PC, an SSH tunnel
-(`ssh -L 8080:127.0.0.1:8080 user@server`, then open `http://localhost:8080`) is enough.
+Click the goggles button in the viewer. It only appears on `https://` or `localhost`; from
+another PC use `ssh -L 8080:127.0.0.1:8080 user@server` and open `http://localhost:8080`.
 
-- **Windows:** Chrome or Edge with your headset's OpenXR runtime (SteamVR, Oculus, or
-  Windows Mixed Reality; on Windows 11 24H2+ use the
-  [Oasis](https://store.steampowered.com/app/3824490/) SteamVR driver for WMR headsets).
-- **Linux** (tested: HP Reverb G2 with Oasis, NVIDIA, KDE Wayland): SteamVR as the OpenXR
-  runtime and Chrome 160+ (`google-chrome-unstable` until it reaches stable) started with
-  `--enable-features=OpenXR`. On NVIDIA, Chrome's XR sandbox still aborts the session, so it
-  also needs `--no-sandbox`; use a separate profile (`--user-data-dir=...`) and open only the
-  gallery in it. Firefox has no working WebXR. Debian's Monado 25.0 shows the splat
-  but gives the G2 head rotation only and no controllers.
+- **Windows:** Chrome or Edge with SteamVR/your headset's runtime. WMR headsets on
+  Windows 11 24H2+ need [Oasis](https://store.steampowered.com/app/3824490/).
+- **Linux:** start SteamVR (WMR headsets: Oasis), then Chrome 160+ (`google-chrome-unstable`
+  until it is stable):
+  ```bash
+  google-chrome-unstable --user-data-dir="$HOME/.config/chrome-vr" --no-sandbox --enable-features=OpenXR http://localhost:8080
+  ```
+  `--no-sandbox` is needed on NVIDIA (the XR sandbox aborts the session), so keep this
+  separate profile for the gallery only. Firefox has no working WebXR.
 
 ## Update
 
@@ -103,18 +88,15 @@ git pull --rebase --autostash
 docker compose up -d --build
 ```
 
-Your `.env` and data volumes are kept. `docker image prune` frees old image layers.
+`.env` and data are kept. `docker image prune` frees old layers.
 
 ## GPU and CPU options
 
-- `SHARP_PRECISION=auto` (default) picks the mode from the table. Force one with
-  `fp32`, `fp32-offload` or `fp16`.
-- If a photo fails (out of memory, or NaN results, which GTX 16xx cards give in fp16),
-  the worker steps down by itself and remembers it: fp32 → fp32-offload → fp16 → CPU.
-  Each job's `precision` field in `/api/jobs` shows what it ran on.
-- For Turing or newer GPUs, `--build-arg TORCH_INDEX_URL=https://download.pytorch.org/whl/cu128`
-  gives newer CUDA wheels; the default (cu126) also supports older Pascal cards.
-- **CPU only:** set `SHARP_DEVICE=cpu` and add a `docker-compose.override.yml`:
+- `SHARP_PRECISION=auto` picks the mode; force `fp32`, `fp32-offload` or `fp16`. On out of
+  memory or NaN (GTX 16xx in fp16) it steps down by itself: fp32 → fp32-offload → fp16 → CPU.
+  `/api/jobs` shows each job's `precision`.
+- Turing or newer: `--build-arg TORCH_INDEX_URL=https://download.pytorch.org/whl/cu128`.
+- **CPU only:** `SHARP_DEVICE=cpu` plus a `docker-compose.override.yml`:
   ```yaml
   services:
     worker:
@@ -123,7 +105,7 @@ Your `.env` and data volumes are kept. `docker image prune` frees old image laye
 
 ## Notes
 
-- Data lives in the `splat_data` volume (`/data`: jobs, thumbnails, splats); the model in `model_cache`.
-- `.env` and override files are git-ignored. Contributors: `git config core.hooksPath .githooks`
-  enables a pre-commit secret check.
+- Data: `splat_data` volume (jobs, thumbnails, splats); model: `model_cache`.
+- `.env` and overrides are git-ignored. Contributors: `git config core.hooksPath .githooks`
+  adds a pre-commit secret check.
 - ml-sharp's model weights have their own license (`LICENSE_MODEL` in its repo).
